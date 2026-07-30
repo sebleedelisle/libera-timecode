@@ -38,7 +38,6 @@ jobs:
     env:
       MACOS_APP_BUNDLE: build/Libera Timecode.app
       MACOS_APP_EXECUTABLE: build/Libera Timecode.app/Contents/MacOS/Libera Timecode
-      APPLE_SIGNING_AVAILABLE: ${{ secrets.APPLE_CERTIFICATE_P12 != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_APP_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
       WINDOWS_SIGNING_AVAILABLE: ${{ vars.AZURE_TENANT_ID != '' && vars.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && vars.AZURE_SIGNING_ENDPOINT != '' && vars.AZURE_CODE_SIGNING_ACCOUNT_NAME != '' && vars.AZURE_CERT_PROFILE_NAME != '' }}
 
     steps:
@@ -92,7 +91,7 @@ jobs:
         run: ctest --test-dir build --build-config Release --output-on-failure
 
       - name: Import Apple certificate
-        if: runner.os == 'macOS' && github.event_name != 'pull_request' && env.APPLE_SIGNING_AVAILABLE == 'true'
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
         env:
           APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -115,7 +114,7 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
 
       - name: Sign app bundle
-        if: runner.os == 'macOS' && github.event_name != 'pull_request' && env.APPLE_SIGNING_AVAILABLE == 'true'
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
         run: |
           codesign --deep --force --options runtime \
             --sign "Developer ID Application: Seb Lee-Delisle (${{ secrets.APPLE_TEAM_ID }})" \
@@ -124,7 +123,7 @@ jobs:
           codesign --verify --verbose "$MACOS_APP_BUNDLE"
 
       - name: Notarize app
-        if: runner.os == 'macOS' && github.event_name != 'pull_request' && env.APPLE_SIGNING_AVAILABLE == 'true'
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
@@ -139,6 +138,8 @@ jobs:
             --wait
 
           xcrun stapler staple "$MACOS_APP_BUNDLE"
+          xcrun stapler validate "$MACOS_APP_BUNDLE"
+          spctl --assess --type execute --verbose=4 "$MACOS_APP_BUNDLE"
 
       - name: Package DMG (macOS)
         if: runner.os == 'macOS' && github.event_name != 'pull_request'
@@ -157,10 +158,28 @@ jobs:
           test -f libera-timecode-macos.dmg
 
       - name: Sign DMG (macOS)
-        if: runner.os == 'macOS' && github.event_name != 'pull_request' && env.APPLE_SIGNING_AVAILABLE == 'true'
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
         run: |
           codesign --force --sign "Developer ID Application: Seb Lee-Delisle (${{ secrets.APPLE_TEAM_ID }})" \
             libera-timecode-macos.dmg
+          codesign --verify --verbose=4 libera-timecode-macos.dmg
+
+      - name: Notarize DMG (macOS)
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          xcrun notarytool submit libera-timecode-macos.dmg \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_APP_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait
+
+          xcrun stapler staple libera-timecode-macos.dmg
+          xcrun stapler validate libera-timecode-macos.dmg
+          spctl --assess --type open --context context:primary-signature --verbose=4 libera-timecode-macos.dmg
 
       - name: Sign executable (Windows)
         if: runner.os == 'Windows' && github.event_name != 'pull_request' && env.WINDOWS_SIGNING_AVAILABLE == 'true'
@@ -243,7 +262,7 @@ jobs:
           path: ${{ matrix.package_path }}
 
       - name: Cleanup keychain
-        if: runner.os == 'macOS' && github.event_name != 'pull_request' && env.APPLE_SIGNING_AVAILABLE == 'true' && always()
+        if: runner.os == 'macOS' && github.event_name != 'pull_request' && always()
         run: security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" || true
 
   release:
