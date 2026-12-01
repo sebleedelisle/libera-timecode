@@ -89,7 +89,7 @@ jobs:
         run: cmake --preset ${{ matrix.preset }}
 
       - name: Build
-        run: cmake --build --preset ${{ matrix.preset }} --parallel
+        run: cmake --build --preset ${{ matrix.preset }} --parallel ${{ runner.os == 'macOS' && '3' || '2' }}
 
       - name: Test
         run: ctest --test-dir build --build-config Release --output-on-failure
